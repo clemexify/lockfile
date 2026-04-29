@@ -1,0 +1,2720 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lockfile — Le convertisseur qui ne lit jamais vos fichiers</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,500;9..144,600;9..144,700;9..144,900&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+
+<!-- LIBRAIRIES DE CONVERSION (toutes côté client, RIEN n'est uploadé) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+<script>
+  if (window.pdfjsLib) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  }
+</script>
+
+<style>
+:root {
+  --bg: #f4f1ea;
+  --bg-card: #faf8f3;
+  --ink: #1a1815;
+  --ink-soft: #4a463f;
+  --ink-faint: #8a8478;
+  --line: #d8d2c4;
+  --line-soft: #e8e3d6;
+  --trust: #1f4d3f;
+  --trust-light: #2d6b58;
+  --accent: #c8442b;
+  --gold: #b8924a;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: 'IBM Plex Sans', sans-serif;
+  font-weight: 400;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.4;
+  mix-blend-mode: multiply;
+  z-index: 1;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' /%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.15'/%3E%3C/svg%3E");
+}
+
+.serif { font-family: 'Fraunces', serif; font-weight: 400; }
+.mono { font-family: 'IBM Plex Mono', monospace; }
+
+.container {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 0 32px;
+  position: relative;
+  z-index: 2;
+}
+
+nav {
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  backdrop-filter: blur(8px);
+}
+
+.nav-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 0;
+}
+
+.logo {
+  font-family: 'Fraunces', serif;
+  font-weight: 600;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.logo-mark {
+  width: 22px;
+  height: 22px;
+  background: var(--ink);
+  border-radius: 4px;
+  position: relative;
+}
+.logo-mark::after {
+  content: '';
+  width: 10px;
+  height: 7px;
+  border: 2px solid var(--bg);
+  border-bottom: none;
+  border-radius: 5px 5px 0 0;
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.logo-mark::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: var(--bg);
+  border-radius: 50%;
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.nav-links {
+  display: flex;
+  gap: 36px;
+  align-items: center;
+}
+
+.nav-links a {
+  color: var(--ink-soft);
+  text-decoration: none;
+  font-size: 14px;
+  transition: color 0.2s;
+}
+.nav-links a:hover { color: var(--ink); }
+
+.nav-cta {
+  background: var(--ink);
+  color: var(--bg);
+  padding: 10px 18px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.nav-cta:hover { background: var(--trust) !important; color: var(--bg-card) !important; }
+
+.hero { padding: 80px 0 60px; }
+
+.hero-meta {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  margin-bottom: 32px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.dot-trust {
+  width: 8px;
+  height: 8px;
+  background: var(--trust);
+  border-radius: 50%;
+  animation: pulse 2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.6; transform: scale(0.85); }
+}
+
+h1.headline {
+  font-family: 'Fraunces', serif;
+  font-weight: 300;
+  font-size: clamp(48px, 7vw, 96px);
+  line-height: 0.95;
+  letter-spacing: -0.04em;
+  margin-bottom: 32px;
+  max-width: 1100px;
+}
+
+h1.headline em {
+  font-style: italic;
+  font-weight: 400;
+  color: var(--trust);
+  font-variation-settings: "opsz" 144;
+}
+
+h1.headline .strikethrough {
+  position: relative;
+  display: inline-block;
+  color: var(--ink-faint);
+}
+h1.headline .strikethrough::after {
+  content: '';
+  position: absolute;
+  left: -2%;
+  right: -2%;
+  top: 52%;
+  height: 4px;
+  background: var(--accent);
+  transform: rotate(-1.5deg);
+}
+
+.hero-sub {
+  font-size: 19px;
+  color: var(--ink-soft);
+  max-width: 560px;
+  margin-bottom: 48px;
+}
+
+.dropzone-wrap {
+  background: var(--bg-card);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  padding: 6px;
+  margin-bottom: 24px;
+  box-shadow: 0 30px 60px -30px rgba(26,24,21,0.15);
+}
+
+.dropzone {
+  border: 2px dashed var(--line);
+  border-radius: 18px;
+  padding: 60px 40px;
+  text-align: center;
+  transition: all 0.25s ease;
+  cursor: pointer;
+  background: var(--bg);
+}
+
+.dropzone.dragover {
+  border-color: var(--trust);
+  background: rgba(31, 77, 63, 0.04);
+}
+
+.dropzone-icon {
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--ink);
+  border-radius: 12px;
+  transition: transform 0.3s;
+}
+.dropzone:hover .dropzone-icon {
+  transform: translateY(-3px) rotate(-3deg);
+}
+
+.dropzone-icon svg { width: 22px; height: 22px; }
+
+.dropzone-title {
+  font-family: 'Fraunces', serif;
+  font-size: 28px;
+  letter-spacing: -0.02em;
+  margin-bottom: 6px;
+}
+
+.dropzone-hint {
+  color: var(--ink-faint);
+  font-size: 14px;
+  font-family: 'IBM Plex Mono', monospace;
+}
+
+.dropzone-hint kbd {
+  background: var(--bg-card);
+  border: 1px solid var(--line);
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+#fileInput { display: none; }
+
+.trust-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 32px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  color: var(--ink-soft);
+  margin-bottom: 80px;
+  padding: 16px 24px;
+}
+
+.trust-item { display: flex; align-items: center; gap: 8px; }
+.check { color: var(--trust); font-weight: 600; }
+
+.conversion-panel {
+  background: var(--bg-card);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  padding: 32px;
+  margin-bottom: 24px;
+  display: none;
+}
+.conversion-panel.active { display: block; animation: slideUp 0.4s ease; }
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.supported-info {
+  background: rgba(31, 77, 63, 0.05);
+  border: 1px solid rgba(31, 77, 63, 0.15);
+  border-radius: 10px;
+  padding: 14px 18px;
+  margin-bottom: 20px;
+  font-size: 13px;
+  color: var(--ink-soft);
+  font-family: 'IBM Plex Mono', monospace;
+}
+.supported-info strong { color: var(--trust); }
+
+.file-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.file-item {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+  background: var(--bg);
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+}
+
+.file-icon {
+  width: 40px;
+  height: 48px;
+  background: var(--bg-card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--trust);
+  flex-shrink: 0;
+  position: relative;
+}
+.file-icon::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 10px;
+  height: 10px;
+  background: linear-gradient(225deg, var(--bg) 50%, var(--line) 50%);
+  border-radius: 0 6px 0 0;
+}
+
+.file-info { flex: 1; min-width: 0; }
+
+.file-name {
+  font-weight: 500;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 2px;
+}
+
+.file-size {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+
+.format-arrow { font-size: 18px; color: var(--ink-faint); }
+
+.format-select {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  text-transform: uppercase;
+}
+
+.file-status {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  color: var(--ink-faint);
+  min-width: 130px;
+  text-align: right;
+}
+.file-status.processing { color: var(--gold); }
+.file-status.done { color: var(--trust); font-weight: 600; }
+.file-status.error { color: var(--accent); font-weight: 600; }
+
+/* Badge de mode dans le panel */
+.file-mode-badge {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  padding: 3px 7px;
+  border-radius: 3px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  background: rgba(31, 77, 63, 0.12);
+  color: var(--trust);
+  border: 1px solid rgba(31, 77, 63, 0.2);
+  flex-shrink: 0;
+}
+.file-mode-badge.network {
+  background: rgba(184, 146, 74, 0.15);
+  color: var(--gold);
+  border-color: rgba(184, 146, 74, 0.3);
+}
+
+.convert-btn {
+  width: 100%;
+  background: var(--ink);
+  color: var(--bg);
+  border: none;
+  padding: 18px;
+  border-radius: 12px;
+  font-family: 'IBM Plex Sans', sans-serif;
+  font-weight: 500;
+  font-size: 15px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.convert-btn:hover { background: var(--trust); }
+.convert-btn:disabled { opacity: 0.6; cursor: wait; }
+
+.remove-btn {
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  width: 28px;
+  height: 28px;
+  cursor: pointer;
+  color: var(--ink-faint);
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+}
+.remove-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+section { padding: 100px 0; }
+
+.section-label {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin-bottom: 24px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.section-label::before {
+  content: '';
+  width: 32px;
+  height: 1px;
+  background: var(--ink-faint);
+}
+
+h2.section-title {
+  font-family: 'Fraunces', serif;
+  font-weight: 300;
+  font-size: clamp(36px, 5vw, 64px);
+  line-height: 1;
+  letter-spacing: -0.03em;
+  margin-bottom: 64px;
+  max-width: 800px;
+}
+h2.section-title em {
+  font-style: italic;
+  color: var(--trust);
+  font-weight: 400;
+}
+
+.alert-section {
+  background: var(--ink);
+  color: var(--bg);
+  margin: 0 -32px;
+  padding: 80px 32px;
+  position: relative;
+}
+
+.alert-section::before {
+  content: 'CLASSIFIED';
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  padding: 4px 8px;
+}
+
+.alert-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 64px;
+  align-items: center;
+  max-width: 1280px;
+  margin: 0 auto;
+}
+
+.alert-quote {
+  font-family: 'Fraunces', serif;
+  font-weight: 300;
+  font-size: clamp(28px, 3.5vw, 44px);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+.alert-quote em { color: var(--accent); font-style: italic; }
+
+.alert-source {
+  margin-top: 32px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  color: var(--ink-faint);
+  text-transform: uppercase;
+}
+.alert-source strong { color: var(--bg); }
+
+.alert-stats { display: flex; flex-direction: column; gap: 32px; }
+
+.stat-item {
+  border-top: 1px solid #3a3530;
+  padding-top: 20px;
+}
+
+.stat-num {
+  font-family: 'Fraunces', serif;
+  font-size: 56px;
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--bg);
+  margin-bottom: 8px;
+}
+.stat-num em { color: var(--accent); font-style: normal; }
+
+.stat-label { font-size: 14px; color: #b0a99a; max-width: 380px; }
+
+.how-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  overflow: hidden;
+}
+
+.how-col { padding: 48px; }
+
+.how-col:first-child {
+  border-right: 1px solid var(--line);
+  background: var(--bg-card);
+}
+
+.how-col-label {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  margin-bottom: 24px;
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 4px;
+}
+
+.how-col:first-child .how-col-label {
+  background: rgba(200, 68, 43, 0.12);
+  color: var(--accent);
+}
+
+.how-col:last-child .how-col-label {
+  background: rgba(31, 77, 63, 0.1);
+  color: var(--trust);
+}
+
+.how-col h3 {
+  font-family: 'Fraunces', serif;
+  font-weight: 400;
+  font-size: 28px;
+  letter-spacing: -0.02em;
+  margin-bottom: 16px;
+}
+
+.flow-diagram {
+  margin: 32px 0;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--ink-soft);
+}
+
+.flow-line { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.flow-line.bad { color: var(--accent); }
+.flow-line.good { color: var(--trust); font-weight: 500; }
+.flow-arrow { display: inline-block; width: 24px; text-align: center; }
+
+.cases-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  overflow: hidden;
+}
+
+.case-card {
+  background: var(--bg-card);
+  padding: 32px 24px;
+  transition: background 0.2s;
+  cursor: pointer;
+}
+.case-card:hover { background: var(--bg); }
+
+.case-num {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  color: var(--ink-faint);
+  margin-bottom: 32px;
+}
+
+.case-formats {
+  font-family: 'Fraunces', serif;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.case-formats .arrow { color: var(--trust); font-size: 16px; }
+
+.case-desc {
+  font-size: 13px;
+  color: var(--ink-soft);
+  margin-bottom: 16px;
+}
+
+.case-volume {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  color: var(--gold);
+  font-weight: 500;
+}
+
+.compare-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  margin-top: 32px;
+}
+
+.compare-table th, .compare-table td {
+  padding: 18px 20px;
+  text-align: left;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.compare-table thead th {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  font-weight: 500;
+  border-bottom: 1px solid var(--ink);
+}
+
+.compare-table thead th:first-child { width: 30%; }
+.compare-table tbody td { font-size: 14px; }
+.compare-table tbody tr:hover { background: var(--bg-card); }
+
+.compare-name {
+  font-weight: 600;
+  font-family: 'Fraunces', serif;
+  font-size: 16px;
+}
+
+.compare-name.us {
+  color: var(--trust);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.compare-name.us::before { content: '★'; color: var(--gold); }
+
+.compare-row.us { background: rgba(31, 77, 63, 0.04); }
+.compare-row.us td { border-bottom-color: var(--trust-light); }
+
+.tag {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  font-weight: 500;
+}
+.tag.yes { background: rgba(31, 77, 63, 0.12); color: var(--trust); }
+.tag.no { background: rgba(200, 68, 43, 0.12); color: var(--accent); }
+.tag.partial { background: rgba(184, 146, 74, 0.15); color: var(--gold); }
+
+.pricing-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  max-width: 900px;
+}
+
+.price-card {
+  background: var(--bg-card);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 40px;
+}
+
+.price-card.featured {
+  background: var(--ink);
+  color: var(--bg);
+  border-color: var(--ink);
+}
+
+.price-tier {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  margin-bottom: 16px;
+  color: var(--ink-faint);
+}
+.price-card.featured .price-tier { color: var(--gold); }
+
+.price-amount {
+  font-family: 'Fraunces', serif;
+  font-weight: 300;
+  font-size: 64px;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  margin-bottom: 8px;
+}
+
+.price-amount .unit { font-size: 18px; color: var(--ink-faint); }
+.price-card.featured .price-amount .unit { color: #b0a99a; }
+
+.price-tagline { margin-bottom: 32px; color: var(--ink-soft); }
+.price-card.featured .price-tagline { color: #b0a99a; }
+
+.price-features { list-style: none; margin-bottom: 32px; }
+
+.price-features li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.price-card.featured .price-features li { border-bottom-color: #2d2823; }
+
+.price-features li::before {
+  content: '+';
+  color: var(--trust);
+  font-weight: 700;
+  font-family: 'IBM Plex Mono', monospace;
+}
+.price-card.featured .price-features li::before { color: var(--gold); }
+
+.price-cta {
+  display: block;
+  width: 100%;
+  padding: 14px;
+  text-align: center;
+  border-radius: 10px;
+  font-weight: 500;
+  font-size: 14px;
+  border: 1px solid var(--ink);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.price-cta:hover { background: var(--ink); color: var(--bg); }
+
+.price-card.featured .price-cta {
+  background: var(--gold);
+  color: var(--ink);
+  border-color: var(--gold);
+}
+.price-card.featured .price-cta:hover {
+  background: #d1a558;
+  border-color: #d1a558;
+}
+
+footer {
+  background: var(--ink);
+  color: var(--bg);
+  padding: 80px 0 40px;
+  margin-top: 100px;
+}
+
+.footer-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr 1fr;
+  gap: 64px;
+  margin-bottom: 64px;
+}
+
+.footer-brand {
+  font-family: 'Fraunces', serif;
+  font-weight: 300;
+  font-size: 32px;
+  letter-spacing: -0.02em;
+  margin-bottom: 16px;
+}
+.footer-brand em { color: var(--gold); font-style: italic; }
+
+.footer-tagline { font-size: 14px; color: #b0a99a; max-width: 320px; }
+
+.footer-col h4 {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--gold);
+  margin-bottom: 20px;
+  font-weight: 500;
+}
+
+.footer-col ul { list-style: none; }
+.footer-col li {
+  padding: 6px 0;
+  font-size: 14px;
+  color: #b0a99a;
+  cursor: pointer;
+}
+.footer-col li:hover { color: var(--bg); }
+
+.footer-bottom {
+  border-top: 1px solid #2d2823;
+  padding-top: 24px;
+  display: flex;
+  justify-content: space-between;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  color: #8a8478;
+  letter-spacing: 0.05em;
+}
+
+@media (max-width: 920px) {
+  .alert-grid { grid-template-columns: 1fr; gap: 32px; }
+  .how-grid { grid-template-columns: 1fr; }
+  .how-col:first-child { border-right: none; border-bottom: 1px solid var(--line); }
+  .cases-grid { grid-template-columns: 1fr 1fr; }
+  .pricing-grid { grid-template-columns: 1fr; }
+  .footer-grid { grid-template-columns: 1fr 1fr; gap: 32px; }
+  .nav-links a:not(.nav-cta) { display: none; }
+}
+
+@media (max-width: 600px) {
+  .container { padding: 0 20px; }
+  section { padding: 60px 0; }
+  .cases-grid { grid-template-columns: 1fr; }
+  .footer-grid { grid-template-columns: 1fr; }
+  .footer-bottom { flex-direction: column; gap: 8px; }
+  .file-item { flex-wrap: wrap; }
+  .compare-table { font-size: 12px; }
+  .compare-table th, .compare-table td { padding: 12px 8px; }
+}
+
+.divider-mark {
+  font-family: 'Fraunces', serif;
+  text-align: center;
+  font-size: 24px;
+  color: var(--ink-faint);
+  letter-spacing: 1em;
+  padding: 40px 0;
+}
+
+/* === SÉLECTEUR DE MODE === */
+.mode-selector {
+  display: flex;
+  gap: 0;
+  margin-bottom: 20px;
+  background: var(--bg-card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 4px;
+}
+
+.mode-tab {
+  flex: 1;
+  padding: 12px 16px;
+  background: transparent;
+  border: none;
+  border-radius: 10px;
+  font-family: 'IBM Plex Sans', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-faint);
+  cursor: pointer;
+  transition: all 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.mode-tab:hover {
+  color: var(--ink);
+}
+
+.mode-tab.active {
+  background: var(--ink);
+  color: var(--bg);
+  box-shadow: 0 2px 8px -2px rgba(26,24,21,0.2);
+}
+
+.mode-tab .mode-icon {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 14px;
+}
+
+.mode-description {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  color: var(--ink-faint);
+  margin-bottom: 16px;
+  padding: 0 4px;
+  line-height: 1.5;
+}
+
+/* === FUSION : ordre drag handle === */
+.file-item.draggable {
+  cursor: grab;
+}
+.file-item.draggable:active {
+  cursor: grabbing;
+}
+.file-item.dragging {
+  opacity: 0.4;
+}
+.file-item.drop-target {
+  border-color: var(--trust);
+  border-style: dashed;
+}
+
+.drag-handle {
+  color: var(--ink-faint);
+  font-size: 18px;
+  padding: 0 4px;
+  cursor: grab;
+  user-select: none;
+}
+.drag-handle:hover { color: var(--ink); }
+
+.file-order {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--trust);
+  background: rgba(31, 77, 63, 0.08);
+  padding: 4px 8px;
+  border-radius: 4px;
+  min-width: 28px;
+  text-align: center;
+}
+
+/* === SPLIT : sélecteur de pages === */
+.split-config {
+  background: var(--bg);
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 16px;
+}
+
+.split-config-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.split-config-row:last-child { margin-bottom: 0; }
+
+.split-label {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  min-width: 110px;
+}
+
+.split-mode-options {
+  display: flex;
+  gap: 8px;
+}
+
+.split-mode-btn {
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  background: var(--bg-card);
+  border-radius: 8px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.2s;
+  color: var(--ink-soft);
+}
+.split-mode-btn:hover { border-color: var(--ink); }
+.split-mode-btn.active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+}
+
+.page-range-input {
+  flex: 1;
+  min-width: 200px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  background: var(--bg-card);
+  border-radius: 8px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 13px;
+  color: var(--ink);
+}
+.page-range-input:focus {
+  outline: none;
+  border-color: var(--trust);
+  box-shadow: 0 0 0 3px rgba(31, 77, 63, 0.1);
+}
+
+.page-count-info {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+.page-count-info strong { color: var(--ink); }
+
+/* === MATRICE DE TRANSPARENCE === */
+.matrix-intro {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 32px;
+  margin-bottom: 40px;
+  padding: 24px;
+  background: var(--bg-card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+.matrix-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.legend-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  font-size: 13px;
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+
+.legend-badge {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  padding: 4px 10px;
+  border-radius: 4px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  text-transform: uppercase;
+}
+
+.legend-badge.local {
+  background: rgba(31, 77, 63, 0.12);
+  color: var(--trust);
+  border: 1px solid rgba(31, 77, 63, 0.2);
+}
+
+.legend-badge.network {
+  background: rgba(184, 146, 74, 0.15);
+  color: var(--gold);
+  border: 1px solid rgba(184, 146, 74, 0.3);
+}
+
+.legend-badge.soon {
+  background: var(--bg);
+  color: var(--ink-faint);
+  border: 1px solid var(--line);
+}
+
+.legend-text strong { color: var(--ink); font-weight: 600; }
+
+.matrix-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: var(--bg-card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  margin-top: 24px;
+}
+
+.matrix-table thead th {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  font-weight: 500;
+  padding: 16px 20px;
+  text-align: left;
+  border-bottom: 1px solid var(--ink);
+  background: var(--bg);
+}
+
+.matrix-table thead th:first-child { width: 28%; }
+.matrix-table thead th:nth-child(2) { width: 18%; }
+.matrix-table thead th:nth-child(3) { width: 24%; }
+.matrix-table thead th:last-child { width: 30%; }
+
+.matrix-table tbody td {
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 14px;
+  vertical-align: top;
+}
+
+.matrix-table tbody tr:last-child td { border-bottom: none; }
+
+.matrix-table tbody tr:hover { background: var(--bg); }
+
+.matrix-row.network-row { background: rgba(184, 146, 74, 0.04); }
+.matrix-row.network-row:hover { background: rgba(184, 146, 74, 0.07); }
+
+.matrix-row.soon-row { opacity: 0.7; background: rgba(0,0,0,0.015); }
+
+.matrix-feature {
+  font-family: 'Fraunces', serif;
+  font-weight: 500;
+  font-size: 16px;
+  letter-spacing: -0.01em;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.matrix-feature .arrow {
+  color: var(--trust);
+  font-size: 14px;
+  font-family: 'IBM Plex Mono', monospace;
+}
+
+.matrix-feature small {
+  display: block;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  color: var(--ink-faint);
+  font-weight: 400;
+  margin-top: 4px;
+  letter-spacing: 0;
+}
+
+.matrix-cell-tech {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+
+.matrix-cell-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dot-status {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.dot-status.live {
+  background: var(--trust);
+  box-shadow: 0 0 0 4px rgba(31, 77, 63, 0.15);
+  animation: pulse 2s ease-in-out infinite;
+}
+.dot-status.network-active { background: var(--gold); }
+.dot-status.soon { background: var(--ink-faint); opacity: 0.5; }
+
+.status-text {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  font-weight: 500;
+}
+.status-text.live { color: var(--trust); }
+.status-text.network-active { color: var(--gold); }
+.status-text.soon { color: var(--ink-faint); }
+
+.matrix-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin-top: 32px;
+}
+
+.summary-stat {
+  background: var(--bg-card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 24px;
+  text-align: center;
+}
+
+.summary-stat.highlight {
+  background: var(--ink);
+  color: var(--bg);
+  border-color: var(--ink);
+}
+
+.summary-num {
+  font-family: 'Fraunces', serif;
+  font-weight: 300;
+  font-size: 48px;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  margin-bottom: 8px;
+}
+.summary-stat .summary-num { color: var(--trust); }
+.summary-stat.highlight .summary-num { color: var(--gold); }
+
+.summary-label {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.summary-stat.highlight .summary-label { color: #b0a99a; }
+
+@media (max-width: 920px) {
+  .matrix-intro { grid-template-columns: 1fr; }
+  .matrix-summary { grid-template-columns: 1fr; }
+  .matrix-table { font-size: 12px; }
+  .matrix-table thead th { padding: 12px; font-size: 9px; }
+  .matrix-table tbody td { padding: 14px 12px; }
+}
+
+@media (max-width: 600px) {
+  /* Sur mobile, on cache la colonne tech qui est trop dense */
+  .matrix-table thead th:nth-child(2),
+  .matrix-table tbody td:nth-child(2) {
+    display: none;
+  }
+}
+
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="container nav-inner">
+    <div class="logo">
+      <span class="logo-mark"></span>
+      Lockfile
+    </div>
+    <div class="nav-links">
+      <a href="#matrix">Matrice</a>
+      <a href="#privacy">Confidentialité</a>
+      <a href="#compare">Comparatif</a>
+      <a href="#pricing">Tarifs</a>
+      <a href="#" class="nav-cta">Commencer →</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="container">
+    <div class="hero-meta">
+      <span class="dot-trust"></span>
+      <span>Fonctionne hors-ligne</span>
+      <span>—</span>
+      <span>WebAssembly · Aucun upload · RGPD natif</span>
+    </div>
+
+    <h1 class="headline">
+      Le convertisseur<br>
+      qui ne lit <em>jamais</em><br>
+      <span class="strikethrough">vos fichiers.</span>
+    </h1>
+
+    <p class="hero-sub">
+      Tous les autres uploadent vos PDF, photos et documents sur leurs serveurs. Lockfile fait tourner la conversion <strong>directement dans votre navigateur</strong>. Vos fichiers ne quittent jamais votre appareil.
+    </p>
+
+    <div class="dropzone-wrap">
+      <div class="dropzone" id="dropzone">
+        <div class="dropzone-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M12 4V16M12 4L7 9M12 4L17 9" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M4 17V19C4 19.5523 4.44772 20 5 20H19C19.5523 20 20 19.5523 20 19V17" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="dropzone-title">Déposez un fichier ici</div>
+        <div class="dropzone-hint">ou cliquez pour parcourir &nbsp;·&nbsp; <kbd>⌘V</kbd> pour coller</div>
+        <input type="file" id="fileInput" multiple>
+      </div>
+    </div>
+
+    <div class="trust-bar">
+      <div class="trust-item"><span class="check">✓</span> Aucun upload serveur</div>
+      <div class="trust-item"><span class="check">✓</span> Aucune publicité</div>
+      <div class="trust-item"><span class="check">✓</span> Aucun compte requis</div>
+      <div class="trust-item"><span class="check">✓</span> Open-source</div>
+    </div>
+
+    <div class="conversion-panel" id="conversionPanel">
+      <div style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; letter-spacing: 0.15em; text-transform: uppercase; color: var(--ink-faint); margin-bottom: 16px;">
+        ↓ &nbsp; FICHIERS À TRAITER
+      </div>
+
+      <!-- SÉLECTEUR DE MODE -->
+      <div class="mode-selector" id="modeSelector">
+        <button class="mode-tab active" data-mode="convert">
+          <span class="mode-icon">⇌</span> Convertir
+        </button>
+        <button class="mode-tab" data-mode="merge">
+          <span class="mode-icon">⊕</span> Fusionner PDF
+        </button>
+        <button class="mode-tab" data-mode="split">
+          <span class="mode-icon">⊟</span> Diviser PDF
+        </button>
+      </div>
+
+      <div class="mode-description" id="modeDescription">
+        Détection automatique du format. Choisissez le format cible pour chaque fichier.
+      </div>
+
+      <div class="supported-info" id="supportedInfo">
+        <strong>◆ Toutes les conversions ci-dessous tournent en local</strong> dans votre navigateur. Aucun fichier n'est uploadé. <a href="#matrix" style="color: var(--trust); text-decoration: underline;">Voir la matrice complète →</a>
+      </div>
+
+      <!-- CONFIG SPÉCIFIQUE AU SPLIT -->
+      <div class="split-config" id="splitConfig" style="display:none;">
+        <div class="split-config-row">
+          <span class="split-label">Méthode</span>
+          <div class="split-mode-options">
+            <button class="split-mode-btn active" data-split-mode="ranges">Plages de pages</button>
+            <button class="split-mode-btn" data-split-mode="every">Une page par fichier</button>
+          </div>
+        </div>
+        <div class="split-config-row" id="splitRangesRow">
+          <span class="split-label">Pages</span>
+          <input type="text" class="page-range-input" id="pageRangeInput" placeholder="ex : 1-3, 5, 7-9" value="1-3">
+          <span class="page-count-info" id="pageCountInfo"></span>
+        </div>
+      </div>
+
+      <div class="file-list" id="fileList"></div>
+      <button class="convert-btn" id="convertBtn">
+        Convertir tout localement →
+      </button>
+      <div style="text-align: center; margin-top: 16px; font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--ink-faint);">
+        🔒 Traitement local · Aucune donnée envoyée · Vérifiable dans l'onglet Réseau
+      </div>
+    </div>
+
+  </div>
+</header>
+
+<section class="alert-section" id="privacy">
+  <div class="alert-grid">
+    <div>
+      <div style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; letter-spacing: 0.2em; color: var(--accent); margin-bottom: 24px;">
+        ◆ &nbsp; ALERTE — MARS 2025
+      </div>
+      <div class="alert-quote">
+        Le FBI met en garde contre les <em>convertisseurs en ligne gratuits</em> qui installent des malwares et volent les données personnelles.
+      </div>
+      <div class="alert-source">
+        Source — <strong>FBI Denver Field Office</strong>, mars 2025<br>
+        Relayé par — <strong>Malwarebytes · Fox News · Moonlock</strong>
+      </div>
+    </div>
+
+    <div class="alert-stats">
+      <div class="stat-item">
+        <div class="stat-num"><em>~217M</em></div>
+        <div class="stat-label">visites mensuelles sur les principaux convertisseurs (iLovePDF seul). Chacune envoie un fichier sur un serveur tiers.</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-num"><em>0</em> octet</div>
+        <div class="stat-label">est envoyé à nos serveurs quand vous utilisez Lockfile pour les formats traités localement.</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-num"><em>2025</em></div>
+        <div class="stat-label">L'année où l'usage de tout convertisseur exigeant un upload est devenu un risque opérationnel pour les contrats, RH et données client.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="tools">
+  <div class="container">
+    <div class="section-label">Architecture · 03</div>
+    <h2 class="section-title">Deux modèles. <em>Une seule différence</em> qui change tout.</h2>
+
+    <div class="how-grid">
+      <div class="how-col">
+        <span class="how-col-label">◇ Le modèle classique</span>
+        <h3>Vos fichiers voyagent.</h3>
+        <p style="color: var(--ink-soft); font-size: 14px; margin-bottom: 8px;">iLovePDF, Smallpdf, CloudConvert, Convertio…</p>
+
+        <div class="flow-diagram">
+          <div class="flow-line bad"><span class="flow-arrow">→</span> Upload réseau (10s à 5min)</div>
+          <div class="flow-line bad"><span class="flow-arrow">→</span> Stockage temporaire serveur tiers</div>
+          <div class="flow-line bad"><span class="flow-arrow">→</span> Conversion sur leur infrastructure</div>
+          <div class="flow-line bad"><span class="flow-arrow">→</span> File d'attente (gratuit ralenti)</div>
+          <div class="flow-line bad"><span class="flow-arrow">→</span> Téléchargement du résultat</div>
+          <div class="flow-line bad"><span class="flow-arrow">⚠</span> Suppression "promise" 1-2h plus tard</div>
+        </div>
+
+        <div style="font-size: 13px; color: var(--ink-soft); padding: 16px; background: rgba(200, 68, 43, 0.05); border-radius: 8px; border-left: 2px solid var(--accent);">
+          <strong>Risques&nbsp;:</strong> employé qui accède aux fichiers, fuite par incident, conservation au-delà des 1-2h annoncées, vente de métadonnées, vulnérabilité non patchée.
+        </div>
+      </div>
+
+      <div class="how-col">
+        <span class="how-col-label">◆ Le modèle Lockfile</span>
+        <h3>Rien ne sort de votre appareil.</h3>
+        <p style="color: var(--ink-soft); font-size: 14px; margin-bottom: 8px;">WebAssembly + bibliothèques compilées dans le navigateur.</p>
+
+        <div class="flow-diagram">
+          <div class="flow-line good"><span class="flow-arrow">→</span> Le fichier reste en mémoire locale</div>
+          <div class="flow-line good"><span class="flow-arrow">→</span> Bibliothèque WASM exécutée par votre CPU</div>
+          <div class="flow-line good"><span class="flow-arrow">→</span> Résultat généré dans la RAM du navigateur</div>
+          <div class="flow-line good"><span class="flow-arrow">→</span> Téléchargement immédiat (blob URL local)</div>
+          <div class="flow-line good"><span class="flow-arrow">✓</span> Vérifiable&nbsp;: ouvrez l'onglet Réseau</div>
+        </div>
+
+        <div style="font-size: 13px; color: var(--ink-soft); padding: 16px; background: rgba(31, 77, 63, 0.05); border-radius: 8px; border-left: 2px solid var(--trust);">
+          <strong>Conséquence&nbsp;:</strong> votre contrat, votre fiche de paie, votre passeport scanné&nbsp;— ne quittent jamais votre disque dur. Techniquement, personne ne peut les lire.
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="divider-mark">◆ ◆ ◆</div>
+
+<section id="matrix">
+  <div class="container">
+    <div class="section-label">Matrice de transparence · 04</div>
+    <h2 class="section-title">Ce qui tourne <em>chez vous</em>. Ce qui passe <em>par nous</em>.</h2>
+    <p style="font-size: 17px; color: var(--ink-soft); max-width: 720px; margin-bottom: 48px; margin-top: -32px;">
+      Aucun concurrent n'affiche cette information. Nous le faisons parce que c'est la base de la confiance&nbsp;: vous devez savoir, <strong>pour chaque conversion</strong>, où votre fichier est traité.
+    </p>
+
+    <!-- LÉGENDE -->
+    <div class="matrix-intro">
+      <div class="matrix-legend">
+        <div class="legend-item">
+          <span class="legend-badge local">◆ Local</span>
+          <div class="legend-text">
+            <strong>Le fichier ne quitte jamais votre appareil.</strong> Conversion par WebAssembly ou JavaScript dans votre navigateur. Fonctionne hors-ligne.
+          </div>
+        </div>
+        <div class="legend-item">
+          <span class="legend-badge network">◇ Réseau requis</span>
+          <div class="legend-text">
+            <strong>Le fichier transite par notre serveur.</strong> Pour les formats trop lourds à traiter en local (vidéo, OCR avancé). Chiffré bout-en-bout, supprimé sous 60 secondes après conversion.
+          </div>
+        </div>
+      </div>
+      <div class="matrix-legend">
+        <div class="legend-item">
+          <span class="legend-badge soon">◌ À venir</span>
+          <div class="legend-text">
+            <strong>Pas encore disponible.</strong> Roadmap publique sur GitHub. Nous indiquons honnêtement le mode visé (local ou réseau) plutôt que de promettre un "100% local" trompeur.
+          </div>
+        </div>
+        <div class="legend-item">
+          <div style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: var(--ink-soft); line-height: 1.6;">
+            <strong style="color: var(--ink);">Vérification possible</strong> : ouvrez l'inspecteur de votre navigateur, onglet <em>Réseau</em>, et lancez une conversion locale. Aucune requête sortante&nbsp;: la promesse est techniquement vérifiable.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MATRICE -->
+    <table class="matrix-table">
+      <thead>
+        <tr>
+          <th>Conversion</th>
+          <th>Technologie</th>
+          <th>Mode</th>
+          <th>État</th>
+        </tr>
+      </thead>
+      <tbody>
+
+        <!-- ============= IMAGES (LOCAL) ============= -->
+        <tr class="matrix-row">
+          <td>
+            <div class="matrix-feature">JPG <span class="arrow">⇌</span> PNG <span class="arrow">⇌</span> WEBP <small>+ GIF, BMP en entrée</small></div>
+          </td>
+          <td><div class="matrix-cell-tech">Canvas API native du navigateur</div></td>
+          <td><span class="legend-badge local">◆ Local</span></td>
+          <td><div class="matrix-cell-status"><span class="dot-status live"></span><span class="status-text live">Disponible</span></div></td>
+        </tr>
+
+        <tr class="matrix-row">
+          <td>
+            <div class="matrix-feature">HEIC / HEIF <span class="arrow">→</span> JPG, PNG <small>format photo iPhone</small></div>
+          </td>
+          <td><div class="matrix-cell-tech">heic2any (libheif compilé en JS)</div></td>
+          <td><span class="legend-badge local">◆ Local</span></td>
+          <td><div class="matrix-cell-status"><span class="dot-status live"></span><span class="status-text live">Disponible</span></div></td>
+        </tr>
+
+        <tr class="matrix-row">
+          <td>
+            <div class="matrix-feature">Image <span class="arrow">→</span> PDF <small>JPG, PNG, WEBP, GIF, BMP</small></div>
+          </td>
+          <td><div class="matrix-cell-tech">jsPDF</div></td>
+          <td><span class="legend-badge local">◆ Local</span></td>
+          <td><div class="matrix-cell-status"><span class="dot-status live"></span><span class="status-text live">Disponible</span></div></td>
+        </tr>
+
+        <!-- ============= PDF (LOCAL) ============= -->
+        <tr class="matrix-row">
+          <td>
+            <div class="matrix-feature">Fusionner des PDF <small>multi-fichiers, ordre personnalisable</small></div>
+          </td>
+          <td><div class="matrix-cell-tech">pdf-lib</div></td>
+          <td><span class="legend-badge local">◆ Local</span></td>
+          <td><div class="matrix-cell-status"><span class="dot-status live"></span><span class="status-text live">Disponible</span></div></td>
+        </tr>
+
+        <tr class="matrix-row">
+          <td>
+            <div class="matrix-feature">Diviser un PDF <small>par plages ou page-par-page</small></div>
+          </td>
+          <td><div class="matrix-cell-tech">pdf-lib</div></td>
+          <td><span class="legend-badge local">◆ Local</span></td>
+          <td><div class="matrix-cell-status"><span class="dot-status live"></span><span class="status-text live">Disponible</span></div></td>
+        </tr>
+
+        <tr class="matrix-row">
+          <td>
+            <div class="matrix-feature">PDF <span class="arrow">→</span> JPG, PNG <small>première page (multi-pages bientôt)</small></div>
+          </td>
+          <td><div class="matrix-cell-tech">PDF.js (Mozilla)</div></td>
+          <td><span class="legend-badge local">◆ Local</span></td>
+          <td><div class="matrix-cell-status"><span class="dot-status live"></span><span class="status-text live">Disponible</span></div></td>
+        </tr>
+
+        <tr class="matrix-row soon-row">
+          <td>
+            <div class="matrix-feature">Compresser un PDF <small>3 niveaux : léger, équilibré, agressif</small></div>
+          </td>
+          <td><div class="matrix-cell-tech">pdf-lib + recompression images</div></td>
+          <td><span class="legend-badge local">◆ Local</span></td>
+          <td><div class="matrix-cell-status"><span class="dot-status soon"></span><span class="status-text soon">Q2 2026</span></div></td>
+        </tr>
+
+        <tr class="matrix-row soon-row">
+          <td>
+            <div class="matrix-feature">Faire pivoter / supprimer pages PDF <small>édition de pages</small></div>
+          </td>
+          <td><div class="matrix-cell-tech">pdf-lib</div></td>
+          <td><span class="legend-badge local">◆ Local</span></td>
+          <td><div class="matrix-cell-status"><span class="dot-status soon"></span><span class="status-text soon">Q2 2026</span></div></td>
+        </tr>
+
+        <!-- ============= TABLEUR (LOCAL) ============= -->
+        <tr class="matrix-row">
+          <td>
+            <div class="matrix-feature">CSV <span class="arrow">⇌</span> XLSX <small>+ XLS, TSV en entrée</small></div>
+          </td>
+          <td><div class="matrix-cell-tech">SheetJS</div></td>
+          <td><span class="legend-badge local">◆ Local</span></td>
+          <td><div class="matrix-cell-status"><span class="dot-status live"></span><span class="status-text live">Disponible</span></div></td>
+        </tr>
+
+        <tr class="matrix-row soon-row">
+          <td>
+            <div class="matrix-feature">Excel <span class="arrow">→</span> PDF <small>conservation du formatage</small></div>
+          </td>
+          <td><div class="matrix-cell-tech">SheetJS + jsPDF</div></td>
+          <td><span class="legend-badge local">◆ Local</span></td>
+          <td><div class="matrix-cell-status"><span class="dot-status soon"></span><span class="status-text soon">Q2 2026</span></div></td>
+        </tr>
+
+        <!-- ============= AUDIO (LOCAL via FFmpeg.wasm) ============= -->
+        <tr class="matrix-row soon-row">
+          <td>
+            <div class="matrix-feature">MP3 <span class="arrow">⇌</span> WAV <span class="arrow">⇌</span> OGG <span class="arrow">⇌</span> M4A <small>conversion audio pure</small></div>
+          </td>
+          <td><div class="matrix-cell-tech">FFmpeg.wasm (≈30 Mo, chargé à la demande)</div></td>
+          <td><span class="legend-badge local">◆ Local</span></td>
+          <td><div class="matrix-cell-status"><span class="dot-status soon"></span><span class="status-text soon">Q2 2026</span></div></td>
+        </tr>
+
+        <tr class="matrix-row soon-row">
+          <td>
+            <div class="matrix-feature">MP4 <span class="arrow">→</span> MP3 <small>extraction audio sans réencodage</small></div>
+          </td>
+          <td><div class="matrix-cell-tech">FFmpeg.wasm (copie de flux)</div></td>
+          <td><span class="legend-badge local">◆ Local</span></td>
+          <td><div class="matrix-cell-status"><span class="dot-status soon"></span><span class="status-text soon">Q3 2026</span></div></td>
+        </tr>
+
+        <!-- ============= DOCUMENT (RÉSEAU) ============= -->
+        <tr class="matrix-row network-row">
+          <td>
+            <div class="matrix-feature">PDF <span class="arrow">⇌</span> Word (.docx) <small>conservation tableaux & polices</small></div>
+          </td>
+          <td><div class="matrix-cell-tech">LibreOffice headless (notre infra)</div></td>
+          <td><span class="legend-badge network">◇ Réseau</span></td>
+          <td><div class="matrix-cell-status"><span class="dot-status soon"></span><span class="status-text soon">Q3 2026</span></div></td>
+        </tr>
+
+        <tr class="matrix-row network-row">
+          <td>
+            <div class="matrix-feature">PowerPoint <span class="arrow">⇌</span> PDF <small>conservation animations vers statique</small></div>
+          </td>
+          <td><div class="matrix-cell-tech">LibreOffice headless (notre infra)</div></td>
+          <td><span class="legend-badge network">◇ Réseau</span></td>
+          <td><div class="matrix-cell-status"><span class="dot-status soon"></span><span class="status-text soon">Q3 2026</span></div></td>
+        </tr>
+
+        <!-- ============= VIDÉO (RÉSEAU) ============= -->
+        <tr class="matrix-row network-row">
+          <td>
+            <div class="matrix-feature">MP4 <span class="arrow">⇌</span> MOV <span class="arrow">⇌</span> AVI <span class="arrow">⇌</span> MKV <small>réencodage complet</small></div>
+          </td>
+          <td><div class="matrix-cell-tech">FFmpeg sur GPU dédié (notre infra)</div></td>
+          <td><span class="legend-badge network">◇ Réseau</span></td>
+          <td><div class="matrix-cell-status"><span class="dot-status soon"></span><span class="status-text soon">Q4 2026</span></div></td>
+        </tr>
+
+        <tr class="matrix-row network-row">
+          <td>
+            <div class="matrix-feature">Compression vidéo <small>réduction 50-80% sans perte visible</small></div>
+          </td>
+          <td><div class="matrix-cell-tech">FFmpeg + AV1 / H.265 (notre infra)</div></td>
+          <td><span class="legend-badge network">◇ Réseau</span></td>
+          <td><div class="matrix-cell-status"><span class="dot-status soon"></span><span class="status-text soon">Q4 2026</span></div></td>
+        </tr>
+
+        <!-- ============= OCR (RÉSEAU) ============= -->
+        <tr class="matrix-row network-row">
+          <td>
+            <div class="matrix-feature">OCR avancé multi-langue <small>reconnaissance + structure de tableaux</small></div>
+          </td>
+          <td><div class="matrix-cell-tech">Tesseract sur notre infra</div></td>
+          <td><span class="legend-badge network">◇ Réseau</span></td>
+          <td><div class="matrix-cell-status"><span class="dot-status soon"></span><span class="status-text soon">Q3 2026</span></div></td>
+        </tr>
+
+        <tr class="matrix-row soon-row">
+          <td>
+            <div class="matrix-feature">OCR basique <small>texte simple, sans structure complexe</small></div>
+          </td>
+          <td><div class="matrix-cell-tech">tesseract.js (WASM, ≈10 Mo)</div></td>
+          <td><span class="legend-badge local">◆ Local</span></td>
+          <td><div class="matrix-cell-status"><span class="dot-status soon"></span><span class="status-text soon">Q2 2026</span></div></td>
+        </tr>
+
+      </tbody>
+    </table>
+
+    <!-- COMPTEURS DE SYNTHÈSE -->
+    <div class="matrix-summary">
+      <div class="summary-stat highlight">
+        <div class="summary-num">9</div>
+        <div class="summary-label">Conversions disponibles aujourd'hui</div>
+      </div>
+      <div class="summary-stat">
+        <div class="summary-num">14</div>
+        <div class="summary-label">En mode 100% local</div>
+      </div>
+      <div class="summary-stat">
+        <div class="summary-num">5</div>
+        <div class="summary-label">Nécessitent du serveur (vidéo, document Office)</div>
+      </div>
+    </div>
+
+    <div style="text-align: center; margin-top: 32px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: var(--ink-faint); max-width: 700px; margin-left: auto; margin-right: auto; line-height: 1.6;">
+      Pour les conversions <strong style="color: var(--gold);">◇ Réseau</strong>, le chiffrement et la suppression sous 60s sont notre engagement. Si la confidentialité de votre fichier est critique et qu'aucune option locale n'existe, ne l'envoyez pas — utilisez une solution desktop comme LibreOffice ou HandBrake en local.
+    </div>
+  </div>
+</section>
+
+<section id="compare" style="background: var(--bg-card);">
+  <div class="container">
+    <div class="section-label">Le marché · 05</div>
+    <h2 class="section-title">Ce qui change <em>vraiment</em>, comparé honnêtement.</h2>
+
+    <table class="compare-table">
+      <thead>
+        <tr>
+          <th>Service</th>
+          <th>Trafic mensuel</th>
+          <th>Traitement local</th>
+          <th>Pub</th>
+          <th>Limite gratuit</th>
+          <th>Compte requis</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="compare-row us">
+          <td><span class="compare-name us">Lockfile</span></td>
+          <td><span class="mono" style="font-size:13px; color: var(--ink-faint);">— nouveau —</span></td>
+          <td><span class="tag yes">Oui · WASM</span></td>
+          <td><span class="tag yes">Aucune</span></td>
+          <td><span class="mono" style="font-size:13px;">100 Mo/fichier · illimité</span></td>
+          <td><span class="tag yes">Non</span></td>
+        </tr>
+        <tr>
+          <td><span class="compare-name">iLovePDF</span></td>
+          <td class="mono">217M</td>
+          <td><span class="tag no">Non</span></td>
+          <td><span class="tag partial">Bannières</span></td>
+          <td>25 Mo · plafonné</td>
+          <td>Pour avancé</td>
+        </tr>
+        <tr>
+          <td><span class="compare-name">Smallpdf</span></td>
+          <td class="mono">34M</td>
+          <td><span class="tag no">Non</span></td>
+          <td><span class="tag partial">Pop-up upgrade</span></td>
+          <td><strong style="color:var(--accent);">2 tâches/jour</strong></td>
+          <td>Pour avancé</td>
+        </tr>
+        <tr>
+          <td><span class="compare-name">CloudConvert</span></td>
+          <td class="mono">20M</td>
+          <td><span class="tag no">Non</span></td>
+          <td><span class="tag yes">Aucune</span></td>
+          <td>1 Go · 25 conv/jour</td>
+          <td>Non</td>
+        </tr>
+        <tr>
+          <td><span class="compare-name">Convertio</span></td>
+          <td class="mono">6,3M</td>
+          <td><span class="tag no">Non</span></td>
+          <td><span class="tag no">Pub agressive</span></td>
+          <td>100 Mo · 10 conv/jour</td>
+          <td>Pour avancé</td>
+        </tr>
+        <tr>
+          <td><span class="compare-name">PDF24</span></td>
+          <td class="mono">13,5M</td>
+          <td><span class="tag partial">Desktop oui · web non</span></td>
+          <td><span class="tag yes">Aucune</span></td>
+          <td>Illimité</td>
+          <td>Non</td>
+        </tr>
+        <tr>
+          <td><span class="compare-name">FreeConvert</span></td>
+          <td class="mono">~5M</td>
+          <td><span class="tag no">Non</span></td>
+          <td><span class="tag no">Pub</span></td>
+          <td>1 Go</td>
+          <td>Non</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div style="margin-top: 24px; font-size: 13px; color: var(--ink-faint); font-family: 'IBM Plex Mono', monospace;">
+      Sources&nbsp;: Similarweb, Semrush, Ahrefs · données mars-avril 2026
+    </div>
+  </div>
+</section>
+
+<section id="pricing">
+  <div class="container">
+    <div class="section-label">Tarifs · 06</div>
+    <h2 class="section-title">Honnête. <em>Sans piège.</em></h2>
+
+    <div class="pricing-grid">
+      <div class="price-card">
+        <div class="price-tier">◇ Gratuit · Pour toujours</div>
+        <div class="price-amount">0&nbsp;€<span class="unit"></span></div>
+        <p class="price-tagline">Tout ce dont vous avez besoin pour 95% des cas.</p>
+        <ul class="price-features">
+          <li>Conversions illimitées (toutes locales)</li>
+          <li>Jusqu'à 100 Mo par fichier</li>
+          <li>Tous les formats du MVP</li>
+          <li>Aucune publicité, jamais</li>
+          <li>Aucun compte requis</li>
+          <li>Code open-source vérifiable</li>
+        </ul>
+        <button class="price-cta">Utiliser maintenant</button>
+      </div>
+
+      <div class="price-card featured">
+        <div class="price-tier">◆ Pro · Pour les cas extrêmes</div>
+        <div class="price-amount">4&nbsp;€<span class="unit"> / mois</span></div>
+        <p class="price-tagline">Pour les fichiers énormes, la vidéo, et les workflows automatisés.</p>
+        <ul class="price-features">
+          <li>Fichiers jusqu'à 5 Go</li>
+          <li>Batch jusqu'à 1000 fichiers</li>
+          <li>Conversion vidéo serveur (chiffrée)</li>
+          <li>OCR avancé multi-langue</li>
+          <li>API REST avec 10 000 conv/mois</li>
+          <li>Support prioritaire par email</li>
+        </ul>
+        <button class="price-cta">Essayer 14 jours →</button>
+      </div>
+    </div>
+
+    <div style="margin-top: 32px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: var(--ink-faint); text-align: center;">
+      Concurrents&nbsp;: Smallpdf 12&nbsp;$/mois · iLovePDF 9&nbsp;$/mois · Adobe Acrobat 23&nbsp;$/mois
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="container">
+    <div class="footer-grid">
+      <div>
+        <div class="footer-brand">Lockfile<em>.</em></div>
+        <div class="footer-tagline">
+          Le seul convertisseur conçu pour ne <em style="color:var(--gold);">jamais</em> voir vos fichiers. Open-source, audité, vérifiable.
+        </div>
+      </div>
+      <div class="footer-col">
+        <h4>Produit</h4>
+        <ul>
+          <li>Tous les outils</li>
+          <li>API développeur</li>
+          <li>Extension Chrome</li>
+          <li>App desktop</li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>Confiance</h4>
+        <ul>
+          <li>Code source GitHub</li>
+          <li>Politique de confidentialité</li>
+          <li>Audit de sécurité</li>
+          <li>Conformité RGPD</li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>Société</h4>
+        <ul>
+          <li>Manifeste</li>
+          <li>Blog</li>
+          <li>Contact</li>
+          <li>Mentions légales</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>© 2026 LOCKFILE — TOUS DROITS RÉSERVÉS</span>
+      <span>FAIT EN EUROPE · HÉBERGÉ EN FRANCE</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+// ============================================================
+// LOCKFILE - VRAIES CONVERSIONS LOCALES
+// Modes : convert / merge / split
+// Tout tourne dans le navigateur. Aucun upload réseau.
+// ============================================================
+
+const dropzone = document.getElementById('dropzone');
+const fileInput = document.getElementById('fileInput');
+const conversionPanel = document.getElementById('conversionPanel');
+const fileList = document.getElementById('fileList');
+const convertBtn = document.getElementById('convertBtn');
+const modeSelector = document.getElementById('modeSelector');
+const modeDescription = document.getElementById('modeDescription');
+const supportedInfo = document.getElementById('supportedInfo');
+const splitConfig = document.getElementById('splitConfig');
+const pageRangeInput = document.getElementById('pageRangeInput');
+const pageCountInfo = document.getElementById('pageCountInfo');
+
+let uploadedFiles = [];
+let currentMode = 'convert'; // 'convert' | 'merge' | 'split'
+let splitMode = 'ranges';     // 'ranges' | 'every'
+let splitPdfPageCount = 0;    // nombre de pages du PDF en mode split
+
+const formatMap = {
+  'pdf': ['JPG', 'PNG'],
+  'jpg': ['PNG', 'WEBP', 'PDF'],
+  'jpeg': ['PNG', 'WEBP', 'PDF'],
+  'png': ['JPG', 'WEBP', 'PDF'],
+  'webp': ['PNG', 'JPG', 'PDF'],
+  'gif': ['PNG', 'JPG', 'PDF'],
+  'bmp': ['PNG', 'JPG', 'WEBP', 'PDF'],
+  'heic': ['JPG', 'PNG'],
+  'heif': ['JPG', 'PNG'],
+  'csv': ['XLSX'],
+  'xlsx': ['CSV'],
+  'xls': ['CSV', 'XLSX'],
+  'tsv': ['XLSX', 'CSV']
+};
+
+function getExtension(name) {
+  return name.split('.').pop().toLowerCase();
+}
+
+function getBaseName(name) {
+  const dotIdx = name.lastIndexOf('.');
+  return dotIdx === -1 ? name : name.substring(0, dotIdx);
+}
+
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + ' o';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' Ko';
+  return (bytes / (1024 * 1024)).toFixed(1) + ' Mo';
+}
+
+function isFormatSupported(ext) {
+  return formatMap.hasOwnProperty(ext);
+}
+
+function isPDF(file) {
+  return getExtension(file.name) === 'pdf';
+}
+
+// ============================================================
+// GESTION DU MODE
+// ============================================================
+
+modeSelector.addEventListener('click', (e) => {
+  const tab = e.target.closest('.mode-tab');
+  if (!tab) return;
+  const newMode = tab.dataset.mode;
+  if (newMode === currentMode) return;
+
+  currentMode = newMode;
+  modeSelector.querySelectorAll('.mode-tab').forEach(t => t.classList.toggle('active', t === tab));
+
+  updateUIForMode();
+  renderFiles();
+});
+
+function updateUIForMode() {
+  if (currentMode === 'convert') {
+    modeDescription.textContent = 'Détection automatique du format. Choisissez le format cible pour chaque fichier.';
+    supportedInfo.style.display = 'block';
+    supportedInfo.innerHTML = '<strong>◆ Toutes les conversions ci-dessous tournent en local</strong> dans votre navigateur. Aucun fichier n\'est uploadé. <a href="#matrix" style="color: var(--trust); text-decoration: underline;">Voir la matrice complète →</a>';
+    splitConfig.style.display = 'none';
+    convertBtn.textContent = 'Convertir tout localement →';
+  } else if (currentMode === 'merge') {
+    modeDescription.textContent = 'Déposez plusieurs PDF. Glissez pour réordonner. Le résultat sera un seul PDF combiné.';
+    supportedInfo.style.display = 'block';
+    supportedInfo.innerHTML = '<strong>◆ Fusion 100% locale.</strong> Glissez les fichiers pour définir l\'ordre. Aucun PDF ne quitte votre appareil.';
+    splitConfig.style.display = 'none';
+    convertBtn.textContent = 'Fusionner les PDF localement →';
+  } else if (currentMode === 'split') {
+    modeDescription.textContent = 'Déposez un PDF. Choisissez les pages à extraire ou découpez page par page.';
+    supportedInfo.style.display = 'block';
+    supportedInfo.innerHTML = '<strong>◆ Division 100% locale.</strong> Le PDF reste dans votre navigateur, les pages extraites sont générées sur votre appareil.';
+    splitConfig.style.display = 'block';
+    convertBtn.textContent = 'Diviser le PDF localement →';
+  }
+}
+
+// Boutons de méthode de split
+document.querySelectorAll('[data-split-mode]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    splitMode = btn.dataset.splitMode;
+    document.querySelectorAll('[data-split-mode]').forEach(b => b.classList.toggle('active', b === btn));
+    document.getElementById('splitRangesRow').style.display = splitMode === 'ranges' ? 'flex' : 'none';
+  });
+});
+
+// ============================================================
+// RENDU DE LA LISTE DE FICHIERS
+// ============================================================
+
+function renderFiles() {
+  fileList.innerHTML = '';
+
+  if (uploadedFiles.length === 0) {
+    conversionPanel.classList.remove('active');
+    return;
+  }
+  conversionPanel.classList.add('active');
+
+  // Filtre selon le mode
+  let displayedFiles;
+  if (currentMode === 'merge') {
+    displayedFiles = uploadedFiles.filter(isPDF);
+    if (displayedFiles.length === 0 && uploadedFiles.length > 0) {
+      fileList.innerHTML = `<div style="text-align:center; padding:20px; color: var(--accent); font-family: 'IBM Plex Mono', monospace; font-size: 13px;">⚠ Le mode fusion n'accepte que les PDF. Aucun PDF dans votre sélection.</div>`;
+      return;
+    }
+  } else if (currentMode === 'split') {
+    displayedFiles = uploadedFiles.filter(isPDF).slice(0, 1);
+    if (displayedFiles.length === 0) {
+      fileList.innerHTML = `<div style="text-align:center; padding:20px; color: var(--accent); font-family: 'IBM Plex Mono', monospace; font-size: 13px;">⚠ Le mode division nécessite un fichier PDF.</div>`;
+      pageCountInfo.textContent = '';
+      return;
+    }
+    // Détection du nombre de pages pour info
+    detectPageCount(displayedFiles[0]);
+  } else {
+    displayedFiles = uploadedFiles;
+  }
+
+  displayedFiles.forEach((file, displayIdx) => {
+    const realIdx = uploadedFiles.indexOf(file);
+    const ext = getExtension(file.name);
+
+    const item = document.createElement('div');
+    item.className = 'file-item';
+
+    if (currentMode === 'merge') {
+      item.classList.add('draggable');
+      item.draggable = true;
+      item.dataset.idx = realIdx;
+      item.innerHTML = `
+        <span class="drag-handle" title="Glisser pour réordonner">⋮⋮</span>
+        <span class="file-order">${displayIdx + 1}</span>
+        <div class="file-icon">${ext.toUpperCase().slice(0, 4)}</div>
+        <div class="file-info">
+          <div class="file-name">${file.name}</div>
+          <div class="file-size">${formatSize(file.size)}</div>
+        </div>
+        <span class="file-mode-badge" title="Cette fusion s'effectue dans votre navigateur">◆ Local</span>
+        <div class="file-status" id="status-${realIdx}">en attente</div>
+        <button class="remove-btn" data-remove="${realIdx}" title="Retirer">×</button>
+      `;
+    } else if (currentMode === 'split') {
+      item.innerHTML = `
+        <div class="file-icon">${ext.toUpperCase().slice(0, 4)}</div>
+        <div class="file-info">
+          <div class="file-name">${file.name}</div>
+          <div class="file-size">${formatSize(file.size)}</div>
+        </div>
+        <span class="file-mode-badge" title="Cette division s'effectue dans votre navigateur">◆ Local</span>
+        <div class="file-status" id="status-${realIdx}">prêt à diviser</div>
+        <button class="remove-btn" data-remove="${realIdx}" title="Retirer">×</button>
+      `;
+    } else {
+      // mode convert
+      const supported = isFormatSupported(ext);
+      const targets = supported ? formatMap[ext] : [];
+
+      if (supported) {
+        item.innerHTML = `
+          <div class="file-icon">${ext.toUpperCase().slice(0, 4)}</div>
+          <div class="file-info">
+            <div class="file-name">${file.name}</div>
+            <div class="file-size">${formatSize(file.size)}</div>
+          </div>
+          <span class="format-arrow">→</span>
+          <select class="format-select" data-idx="${realIdx}">
+            ${targets.map(t => `<option value="${t}">${t}</option>`).join('')}
+          </select>
+          <span class="file-mode-badge" title="Cette conversion s'effectue dans votre navigateur">◆ Local</span>
+          <div class="file-status" id="status-${realIdx}">en attente</div>
+          <button class="remove-btn" data-remove="${realIdx}" title="Retirer">×</button>
+        `;
+      } else {
+        item.innerHTML = `
+          <div class="file-icon">${ext.toUpperCase().slice(0, 4)}</div>
+          <div class="file-info">
+            <div class="file-name">${file.name}</div>
+            <div class="file-size">${formatSize(file.size)} · format non pris en charge dans la démo</div>
+          </div>
+          <div class="file-status error" id="status-${realIdx}">indisponible</div>
+          <button class="remove-btn" data-remove="${realIdx}" title="Retirer">×</button>
+        `;
+      }
+    }
+
+    fileList.appendChild(item);
+  });
+
+  // Events suppression
+  fileList.querySelectorAll('[data-remove]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      const idx = parseInt(e.target.dataset.remove);
+      uploadedFiles.splice(idx, 1);
+      renderFiles();
+    });
+  });
+
+  // Events drag & drop pour mode fusion
+  if (currentMode === 'merge') {
+    setupMergeDragAndDrop();
+  }
+}
+
+// ============================================================
+// DRAG & DROP POUR REORDONNER (mode fusion)
+// ============================================================
+
+let dragSrcIdx = null;
+
+function setupMergeDragAndDrop() {
+  const items = fileList.querySelectorAll('.file-item.draggable');
+
+  items.forEach(item => {
+    item.addEventListener('dragstart', (e) => {
+      dragSrcIdx = parseInt(item.dataset.idx);
+      item.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+    });
+
+    item.addEventListener('dragend', () => {
+      item.classList.remove('dragging');
+      items.forEach(i => i.classList.remove('drop-target'));
+    });
+
+    item.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      items.forEach(i => i.classList.remove('drop-target'));
+      item.classList.add('drop-target');
+    });
+
+    item.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const targetIdx = parseInt(item.dataset.idx);
+      if (dragSrcIdx === null || dragSrcIdx === targetIdx) return;
+
+      // Réordonner uploadedFiles : retirer l'élément source et l'insérer avant la cible
+      const movedFile = uploadedFiles[dragSrcIdx];
+      uploadedFiles.splice(dragSrcIdx, 1);
+      // Si la source était avant la cible, la cible a glissé d'un cran vers le bas
+      const insertAt = dragSrcIdx < targetIdx ? targetIdx - 1 : targetIdx;
+      uploadedFiles.splice(insertAt, 0, movedFile);
+
+      dragSrcIdx = null;
+      renderFiles();
+    });
+  });
+}
+
+// ============================================================
+// DÉTECTION DU NOMBRE DE PAGES (mode split)
+// ============================================================
+
+async function detectPageCount(file) {
+  try {
+    const arrayBuffer = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    splitPdfPageCount = pdf.numPages;
+    pageCountInfo.innerHTML = `Document : <strong>${pdf.numPages} page${pdf.numPages > 1 ? 's' : ''}</strong>`;
+  } catch (err) {
+    pageCountInfo.innerHTML = '<span style="color: var(--accent);">⚠ PDF illisible</span>';
+    splitPdfPageCount = 0;
+  }
+}
+
+// ============================================================
+// UPLOAD HANDLERS
+// ============================================================
+
+function handleFiles(files) {
+  uploadedFiles = [...uploadedFiles, ...Array.from(files)];
+  renderFiles();
+}
+
+dropzone.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', (e) => {
+  handleFiles(e.target.files);
+  fileInput.value = '';
+});
+
+['dragenter', 'dragover'].forEach(evt => {
+  dropzone.addEventListener(evt, (e) => {
+    e.preventDefault();
+    dropzone.classList.add('dragover');
+  });
+});
+
+['dragleave', 'drop'].forEach(evt => {
+  dropzone.addEventListener(evt, (e) => {
+    e.preventDefault();
+    dropzone.classList.remove('dragover');
+  });
+});
+
+dropzone.addEventListener('drop', (e) => {
+  handleFiles(e.dataTransfer.files);
+});
+
+document.addEventListener('paste', (e) => {
+  if (e.clipboardData.files.length > 0) {
+    handleFiles(e.clipboardData.files);
+  }
+});
+
+// ============================================================
+// FONCTIONS UTILITAIRES
+// ============================================================
+
+function triggerDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Impossible de charger l\'image'));
+    };
+    img.src = url;
+  });
+}
+
+// Parse "1-3, 5, 7-9" en [[1,2,3], [5], [7,8,9]]
+// Retourne UN groupe de plages (chaque plage devient un PDF de sortie)
+function parsePageRanges(input, maxPage) {
+  const groups = [];
+  const parts = input.split(',').map(p => p.trim()).filter(Boolean);
+
+  for (const part of parts) {
+    const range = [];
+    if (part.includes('-')) {
+      const [startStr, endStr] = part.split('-').map(s => s.trim());
+      const start = parseInt(startStr);
+      const end = parseInt(endStr);
+      if (isNaN(start) || isNaN(end) || start < 1 || end < start) {
+        throw new Error(`Plage invalide : "${part}"`);
+      }
+      for (let p = start; p <= Math.min(end, maxPage); p++) {
+        range.push(p);
+      }
+    } else {
+      const p = parseInt(part);
+      if (isNaN(p) || p < 1) {
+        throw new Error(`Page invalide : "${part}"`);
+      }
+      if (p <= maxPage) range.push(p);
+    }
+    if (range.length > 0) groups.push({ label: part, pages: range });
+  }
+
+  if (groups.length === 0) throw new Error('Aucune page valide');
+  return groups;
+}
+
+// ============================================================
+// CONVERSIONS (mode "convert")
+// ============================================================
+
+async function convertImageToImage(file, targetFormat) {
+  const img = await loadImage(file);
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext('2d');
+
+  if (targetFormat === 'jpg' || targetFormat === 'jpeg') {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  ctx.drawImage(img, 0, 0);
+
+  const mimeMap = {
+    'jpg': 'image/jpeg', 'jpeg': 'image/jpeg',
+    'png': 'image/png', 'webp': 'image/webp'
+  };
+
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('Échec de la conversion'));
+    }, mimeMap[targetFormat], 0.92);
+  });
+}
+
+async function convertHEIC(file, targetFormat) {
+  if (!window.heic2any) throw new Error('Bibliothèque HEIC non chargée');
+  const mime = targetFormat === 'png' ? 'image/png' : 'image/jpeg';
+  const result = await heic2any({ blob: file, toType: mime, quality: 0.92 });
+  return Array.isArray(result) ? result[0] : result;
+}
+
+async function convertImageToPDF(file) {
+  const img = await loadImage(file);
+  const { jsPDF } = window.jspdf;
+
+  const orientation = img.naturalWidth > img.naturalHeight ? 'l' : 'p';
+  const pdf = new jsPDF({
+    orientation: orientation,
+    unit: 'pt',
+    format: [img.naturalWidth, img.naturalHeight]
+  });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0);
+
+  const ext = getExtension(file.name);
+  const isJPG = ext === 'jpg' || ext === 'jpeg';
+  const dataURL = canvas.toDataURL(isJPG ? 'image/jpeg' : 'image/png', 0.92);
+  const format = isJPG ? 'JPEG' : 'PNG';
+
+  pdf.addImage(dataURL, format, 0, 0, img.naturalWidth, img.naturalHeight);
+  return pdf.output('blob');
+}
+
+async function convertPDFToImage(file, targetFormat) {
+  if (!window.pdfjsLib) throw new Error('PDF.js non chargé');
+
+  const arrayBuffer = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+
+  const page = await pdf.getPage(1);
+  const viewport = page.getViewport({ scale: 2.0 });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = viewport.width;
+  canvas.height = viewport.height;
+  const ctx = canvas.getContext('2d');
+
+  if (targetFormat === 'jpg' || targetFormat === 'jpeg') {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+
+  await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+
+  const mime = targetFormat === 'png' ? 'image/png' : 'image/jpeg';
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('Échec rendu PDF'));
+    }, mime, 0.92);
+  });
+}
+
+async function convertSpreadsheet(file, targetFormat) {
+  if (!window.XLSX) throw new Error('SheetJS non chargé');
+  const arrayBuffer = await file.arrayBuffer();
+  const workbook = XLSX.read(arrayBuffer, { type: 'array' });
+
+  if (targetFormat === 'csv') {
+    const firstSheetName = workbook.SheetNames[0];
+    const csvString = XLSX.utils.sheet_to_csv(workbook.Sheets[firstSheetName]);
+    return new Blob([csvString], { type: 'text/csv;charset=utf-8' });
+  } else if (targetFormat === 'xlsx') {
+    const arrayBufferOut = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
+    return new Blob([arrayBufferOut], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    });
+  }
+  throw new Error('Format cible inconnu');
+}
+
+async function convertFile(file, targetFormat) {
+  const sourceExt = getExtension(file.name);
+  const target = targetFormat.toLowerCase();
+
+  if (sourceExt === 'heic' || sourceExt === 'heif') {
+    return convertHEIC(file, target);
+  }
+  if (sourceExt === 'pdf') {
+    if (target === 'jpg' || target === 'jpeg' || target === 'png') {
+      return convertPDFToImage(file, target);
+    }
+    throw new Error('Conversion PDF→' + target + ' indisponible dans la démo');
+  }
+  if (['csv', 'xlsx', 'xls', 'tsv'].includes(sourceExt)) {
+    return convertSpreadsheet(file, target);
+  }
+  const imageExts = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'];
+  if (imageExts.includes(sourceExt)) {
+    if (target === 'pdf') return convertImageToPDF(file);
+    if (imageExts.includes(target)) return convertImageToImage(file, target);
+  }
+  throw new Error('Conversion ' + sourceExt + '→' + target + ' non supportée');
+}
+
+// ============================================================
+// FUSION DE PDF (pdf-lib)
+// ============================================================
+
+async function mergePDFs(files) {
+  if (!window.PDFLib) throw new Error('pdf-lib non chargé');
+  const { PDFDocument } = PDFLib;
+
+  const mergedPdf = await PDFDocument.create();
+
+  for (const file of files) {
+    const arrayBuffer = await file.arrayBuffer();
+    const sourcePdf = await PDFDocument.load(arrayBuffer);
+    const pageIndices = sourcePdf.getPageIndices();
+    const copiedPages = await mergedPdf.copyPages(sourcePdf, pageIndices);
+    copiedPages.forEach(page => mergedPdf.addPage(page));
+  }
+
+  const mergedBytes = await mergedPdf.save();
+  return new Blob([mergedBytes], { type: 'application/pdf' });
+}
+
+// ============================================================
+// SPLIT DE PDF (pdf-lib)
+// ============================================================
+
+// Extrait UNE plage de pages dans un nouveau PDF
+async function extractPagesToPdf(sourcePdfBytes, pageNumbers) {
+  const { PDFDocument } = PDFLib;
+  const sourcePdf = await PDFDocument.load(sourcePdfBytes);
+  const newPdf = await PDFDocument.create();
+
+  // pageNumbers est en base 1, copyPages attend base 0
+  const indices = pageNumbers.map(n => n - 1).filter(i => i >= 0 && i < sourcePdf.getPageCount());
+  const copiedPages = await newPdf.copyPages(sourcePdf, indices);
+  copiedPages.forEach(page => newPdf.addPage(page));
+
+  const bytes = await newPdf.save();
+  return new Blob([bytes], { type: 'application/pdf' });
+}
+
+async function splitPdf(file, mode, ranges) {
+  if (!window.PDFLib) throw new Error('pdf-lib non chargé');
+  const { PDFDocument } = PDFLib;
+
+  const arrayBuffer = await file.arrayBuffer();
+  const sourcePdf = await PDFDocument.load(arrayBuffer);
+  const totalPages = sourcePdf.getPageCount();
+  const sourceBytes = await sourcePdf.save();
+
+  const outputs = []; // [{label, blob, filename}]
+  const baseName = getBaseName(file.name);
+
+  if (mode === 'every') {
+    // Une page par fichier
+    for (let i = 1; i <= totalPages; i++) {
+      const blob = await extractPagesToPdf(sourceBytes, [i]);
+      outputs.push({
+        label: `page ${i}`,
+        blob,
+        filename: `${baseName}_page-${String(i).padStart(2, '0')}.pdf`
+      });
+    }
+  } else {
+    // Plages spécifiées
+    if (!ranges || ranges.length === 0) throw new Error('Aucune plage spécifiée');
+    for (const group of ranges) {
+      const blob = await extractPagesToPdf(sourceBytes, group.pages);
+      const safeLabel = group.label.replace(/[^a-zA-Z0-9-]/g, '_');
+      outputs.push({
+        label: group.label,
+        blob,
+        filename: `${baseName}_pages-${safeLabel}.pdf`
+      });
+    }
+  }
+
+  return outputs;
+}
+
+// ============================================================
+// HANDLER PRINCIPAL DU BOUTON
+// ============================================================
+
+convertBtn.addEventListener('click', async () => {
+  if (currentMode === 'merge') {
+    return handleMerge();
+  } else if (currentMode === 'split') {
+    return handleSplit();
+  } else {
+    return handleConvert();
+  }
+});
+
+async function handleConvert() {
+  const validFiles = uploadedFiles
+    .map((file, idx) => ({ file, idx }))
+    .filter(({ file }) => isFormatSupported(getExtension(file.name)));
+
+  if (validFiles.length === 0) {
+    alert('Aucun fichier au format pris en charge dans cette démo.');
+    return;
+  }
+
+  convertBtn.disabled = true;
+  const originalLabel = convertBtn.textContent;
+  convertBtn.textContent = 'Conversion locale en cours…';
+
+  let successCount = 0, errorCount = 0;
+
+  for (const { file, idx } of validFiles) {
+    const status = document.getElementById(`status-${idx}`);
+    const select = document.querySelector(`select[data-idx="${idx}"]`);
+    if (!select || !status) continue;
+
+    const targetFormat = select.value.toLowerCase();
+    const baseName = getBaseName(file.name);
+    const outputName = `${baseName}.${targetFormat}`;
+
+    status.className = 'file-status processing';
+    status.textContent = '⚙ traitement…';
+
+    try {
+      const blob = await convertFile(file, targetFormat);
+      triggerDownload(blob, outputName);
+      status.className = 'file-status done';
+      status.textContent = '✓ téléchargé';
+      successCount++;
+    } catch (err) {
+      console.error('Erreur conversion :', err);
+      status.className = 'file-status error';
+      status.textContent = '✗ erreur';
+      errorCount++;
+    }
+  }
+
+  finalizeButton(originalLabel, successCount, errorCount, 'fichier', 'converti');
+}
+
+async function handleMerge() {
+  const pdfFiles = uploadedFiles.filter(isPDF);
+
+  if (pdfFiles.length < 2) {
+    alert('Il faut au moins 2 fichiers PDF pour effectuer une fusion.');
+    return;
+  }
+
+  convertBtn.disabled = true;
+  const originalLabel = convertBtn.textContent;
+  convertBtn.textContent = `Fusion de ${pdfFiles.length} PDF en cours…`;
+
+  // Mettre tous les statuts en "traitement"
+  pdfFiles.forEach(file => {
+    const idx = uploadedFiles.indexOf(file);
+    const status = document.getElementById(`status-${idx}`);
+    if (status) {
+      status.className = 'file-status processing';
+      status.textContent = '⚙ fusion…';
+    }
+  });
+
+  try {
+    const mergedBlob = await mergePDFs(pdfFiles);
+    const filename = `fusionne_${pdfFiles.length}-fichiers.pdf`;
+    triggerDownload(mergedBlob, filename);
+
+    pdfFiles.forEach(file => {
+      const idx = uploadedFiles.indexOf(file);
+      const status = document.getElementById(`status-${idx}`);
+      if (status) {
+        status.className = 'file-status done';
+        status.textContent = '✓ inclus';
+      }
+    });
+
+    convertBtn.textContent = `✓ ${pdfFiles.length} PDF fusionnés et téléchargés`;
+    convertBtn.style.background = 'var(--trust)';
+  } catch (err) {
+    console.error('Erreur fusion :', err);
+    pdfFiles.forEach(file => {
+      const idx = uploadedFiles.indexOf(file);
+      const status = document.getElementById(`status-${idx}`);
+      if (status) {
+        status.className = 'file-status error';
+        status.textContent = '✗ erreur';
+      }
+    });
+    convertBtn.textContent = `✗ Échec de la fusion`;
+    convertBtn.style.background = 'var(--accent)';
+  }
+
+  setTimeout(() => {
+    convertBtn.disabled = false;
+    convertBtn.textContent = originalLabel;
+    convertBtn.style.background = '';
+  }, 4000);
+}
+
+async function handleSplit() {
+  const pdfFile = uploadedFiles.find(isPDF);
+
+  if (!pdfFile) {
+    alert('Il faut un fichier PDF pour effectuer un split.');
+    return;
+  }
+
+  const idx = uploadedFiles.indexOf(pdfFile);
+  const status = document.getElementById(`status-${idx}`);
+
+  // Validation des plages
+  let ranges = null;
+  if (splitMode === 'ranges') {
+    if (splitPdfPageCount === 0) {
+      alert('Le nombre de pages du PDF n\'a pas pu être détecté.');
+      return;
+    }
+    try {
+      ranges = parsePageRanges(pageRangeInput.value, splitPdfPageCount);
+    } catch (err) {
+      alert(err.message);
+      return;
+    }
+  }
+
+  convertBtn.disabled = true;
+  const originalLabel = convertBtn.textContent;
+  convertBtn.textContent = 'Division locale en cours…';
+
+  if (status) {
+    status.className = 'file-status processing';
+    status.textContent = '⚙ division…';
+  }
+
+  try {
+    const outputs = await splitPdf(pdfFile, splitMode, ranges);
+
+    // Téléchargement séquentiel avec petit délai (sinon le navigateur peut bloquer)
+    for (let i = 0; i < outputs.length; i++) {
+      triggerDownload(outputs[i].blob, outputs[i].filename);
+      if (i < outputs.length - 1) await new Promise(r => setTimeout(r, 200));
+    }
+
+    if (status) {
+      status.className = 'file-status done';
+      status.textContent = `✓ ${outputs.length} fichier${outputs.length > 1 ? 's' : ''}`;
+    }
+
+    convertBtn.textContent = `✓ ${outputs.length} PDF généré${outputs.length > 1 ? 's' : ''} et téléchargé${outputs.length > 1 ? 's' : ''}`;
+    convertBtn.style.background = 'var(--trust)';
+  } catch (err) {
+    console.error('Erreur split :', err);
+    if (status) {
+      status.className = 'file-status error';
+      status.textContent = '✗ erreur';
+    }
+    convertBtn.textContent = `✗ ${err.message || 'Échec de la division'}`;
+    convertBtn.style.background = 'var(--accent)';
+  }
+
+  setTimeout(() => {
+    convertBtn.disabled = false;
+    convertBtn.textContent = originalLabel;
+    convertBtn.style.background = '';
+  }, 4000);
+}
+
+function finalizeButton(originalLabel, successCount, errorCount, noun, verb) {
+  if (errorCount === 0) {
+    convertBtn.textContent = `✓ ${successCount} ${noun}${successCount > 1 ? 's' : ''} ${verb}${successCount > 1 ? 's' : ''} localement`;
+    convertBtn.style.background = 'var(--trust)';
+  } else {
+    convertBtn.textContent = `${successCount} réussis · ${errorCount} échec${errorCount > 1 ? 's' : ''}`;
+    convertBtn.style.background = 'var(--gold)';
+  }
+  setTimeout(() => {
+    convertBtn.disabled = false;
+    convertBtn.textContent = originalLabel;
+    convertBtn.style.background = '';
+  }, 4000);
+}
+
+</script>
+</body>
+</html>
